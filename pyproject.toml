@@ -4,11 +4,11 @@ requires = ["setuptools >= 61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "robot_hat"
+name = "robot_hat_orangepi"
 authors = [
   { name="sunfounder", email="service@sunfounder.com" },
 ]
-description = "Robot Hat Python library for Raspberry Pi"
+description = "Robot Hat Python library for Raspberry Pi and Orange Pi"
 readme = "README.md"
 requires-python = ">=3.7"
 classifiers = [

@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 from .basic import _Basic_class
-import gpiozero  # https://gpiozero.readthedocs.io/en/latest/installing.html
-from gpiozero import OutputDevice, InputDevice, Button
+try:
+    import gpiozero  # https://gpiozero.readthedocs.io/en/latest/installing.html
+    from gpiozero import OutputDevice, InputDevice, Button
+except ImportError:
+    gpiozero = None
+    import OPi.GPIO as GPIO
+    GPIO.setmode(GPIO.BCM)
+    GPIO.setwarnings(False)
 
 
 class Pin(_Basic_class):
@@ -97,11 +103,17 @@ class Pin(_Basic_class):
         self._info("Pin init finished.")
 
     def close(self):
-        self.gpio.close()
+        if gpiozero:
+            self.gpio.close()
+        else:
+            GPIO.cleanup(self._pin_num)
 
     def deinit(self):
-        self.gpio.close()
-        self.gpio.pin_factory.close()
+        if gpiozero:
+            self.gpio.close()
+            self.gpio.pin_factory.close()
+        else:
+            GPIO.cleanup(self._pin_num)
 
     def setup(self, mode, pull=None, active_state=None):
         """
@@ -127,18 +139,34 @@ class Pin(_Basic_class):
             )
         #
         if self.gpio != None:
-            if self.gpio.pin != None:
+            if gpiozero and self.gpio.pin != None:
                 self.gpio.close()
+            elif not gpiozero:
+                # OPi.GPIO doesn't have a close method for single pin like gpiozero objects
+                # But we might need to reset setup.
+                pass
         #
-        if mode in [None, self.OUT]:
-            self.gpio = OutputDevice(self._pin_num)
-        else:
-            if pull == self.PULL_UP:
-                self.gpio = InputDevice(self._pin_num, pull_up=True, active_state=None)
-            elif pull == self.PULL_DOWN:
-                self.gpio = InputDevice(self._pin_num, pull_up=False, active_state=None)
+        if gpiozero:
+            if mode in [None, self.OUT]:
+                self.gpio = OutputDevice(self._pin_num)
             else:
-                self.gpio = InputDevice(self._pin_num, pull_up=None, active_state=active_state)
+                if pull == self.PULL_UP:
+                    self.gpio = InputDevice(self._pin_num, pull_up=True, active_state=None)
+                elif pull == self.PULL_DOWN:
+                    self.gpio = InputDevice(self._pin_num, pull_up=False, active_state=None)
+                else:
+                    self.gpio = InputDevice(self._pin_num, pull_up=None, active_state=active_state)
+        else:
+            self.gpio = self._pin_num
+            if mode in [None, self.OUT]:
+                GPIO.setup(self._pin_num, GPIO.OUT)
+            else:
+                pud = GPIO.PUD_OFF
+                if pull == self.PULL_UP:
+                    pud = GPIO.PUD_UP
+                elif pull == self.PULL_DOWN:
+                    pud = GPIO.PUD_DOWN
+                GPIO.setup(self._pin_num, GPIO.IN, pull_up_down=pud)
 
     def dict(self, _dict=None):
         """
@@ -181,18 +209,28 @@ class Pin(_Basic_class):
         if value == None:
             if self._mode in [None, self.OUT]:
                 self.setup(self.IN)
-            result = self.gpio.value
-            self._debug(f"read pin {self.gpio.pin}: {result}")
+            if gpiozero:
+                result = self.gpio.value
+                self._debug(f"read pin {self.gpio.pin}: {result}")
+            else:
+                result = GPIO.input(self._pin_num)
+                self._debug(f"read pin {self._pin_num}: {result}")
             return result
         else:
             if self._mode in [self.IN]:
                 self.setup(self.OUT)
             if bool(value):
                 value = 1
-                self.gpio.on()
+                if gpiozero:
+                    self.gpio.on()
+                else:
+                    GPIO.output(self._pin_num, GPIO.HIGH)
             else:
                 value = 0
-                self.gpio.off()
+                if gpiozero:
+                    self.gpio.off()
+                else:
+                    GPIO.output(self._pin_num, GPIO.LOW)
             return value
 
     def on(self):
@@ -261,39 +299,58 @@ class Pin(_Basic_class):
             raise ValueError(
                 f'pull param error, should be None, Pin.PULL_NONE, Pin.PULL_DOWN, Pin.PULL_UP'
             )
-        #
-        pressed_handler = None
-        released_handler = None
-        #
-        if not isinstance(self.gpio, Button):
-            if self.gpio != None:
-                self.gpio.close()
-            self.gpio = Button(pin=self._pin_num,
-                               pull_up=_pull_up,
-                               bounce_time=float(bouncetime / 1000))
-            self._bouncetime = bouncetime
-        else:
-            if bouncetime != self._bouncetime:
-                pressed_handler = self.gpio.when_pressed
-                released_handler = self.gpio.when_released
-                self.gpio.close()
+
+        if gpiozero:
+            #
+            pressed_handler = None
+            released_handler = None
+            #
+            if not isinstance(self.gpio, Button):
+                if self.gpio != None:
+                    self.gpio.close()
                 self.gpio = Button(pin=self._pin_num,
-                                   pull_up=_pull_up,
-                                   bounce_time=float(bouncetime / 1000))
+                                pull_up=_pull_up,
+                                bounce_time=float(bouncetime / 1000))
                 self._bouncetime = bouncetime
-        #
-        if trigger in [None, self.IRQ_FALLING]:
-            pressed_handler = handler
-        elif trigger in [self.IRQ_RISING]:
-            released_handler = handler
-        elif trigger in [self.IRQ_RISING_FALLING]:
-            pressed_handler = handler
-            released_handler = handler
-        #
-        if pressed_handler is not None:
-            self.gpio.when_pressed = pressed_handler
-        if released_handler is not None:
-            self.gpio.when_released = released_handler
+            else:
+                if bouncetime != self._bouncetime:
+                    pressed_handler = self.gpio.when_pressed
+                    released_handler = self.gpio.when_released
+                    self.gpio.close()
+                    self.gpio = Button(pin=self._pin_num,
+                                    pull_up=_pull_up,
+                                    bounce_time=float(bouncetime / 1000))
+                    self._bouncetime = bouncetime
+            #
+            if trigger in [None, self.IRQ_FALLING]:
+                pressed_handler = handler
+            elif trigger in [self.IRQ_RISING]:
+                released_handler = handler
+            elif trigger in [self.IRQ_RISING_FALLING]:
+                pressed_handler = handler
+                released_handler = handler
+            #
+            if pressed_handler is not None:
+                self.gpio.when_pressed = pressed_handler
+            if released_handler is not None:
+                self.gpio.when_released = released_handler
+        else:
+            # OPi.GPIO implementation
+            if trigger == self.IRQ_FALLING:
+                mode = GPIO.FALLING
+            elif trigger == self.IRQ_RISING:
+                mode = GPIO.RISING
+            else:
+                mode = GPIO.BOTH
+
+            pud = GPIO.PUD_OFF
+            if pull == self.PULL_UP:
+                pud = GPIO.PUD_UP
+            elif pull == self.PULL_DOWN:
+                pud = GPIO.PUD_DOWN
+
+            GPIO.setup(self._pin_num, GPIO.IN, pull_up_down=pud)
+            GPIO.add_event_detect(self._pin_num, mode, callback=handler, bouncetime=bouncetime)
 
     def name(self):
         """

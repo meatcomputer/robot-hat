@@ -182,14 +182,22 @@ def enable_speaker():
     pincmd = ''
     if command_exists("pinctrl"):
         pincmd = 'pinctrl'
+        debug(f"{pincmd} set {__device__.spk_en} op dh")
+        run_command(f"{pincmd} set {__device__.spk_en} op dh")
     elif command_exists("raspi-gpio"):
         pincmd = 'raspi-gpio'
+        debug(f"{pincmd} set {__device__.spk_en} op dh")
+        run_command(f"{pincmd} set {__device__.spk_en} op dh")
     else:
-        error("Can't find `pinctrl` or `raspi-gpio` to enable speaker")
-        return
+        # Fallback to python Pin manipulation if command line tools missing
+        # This works for OPi.GPIO as well
+        try:
+            spk_pin = Pin(__device__.spk_en, mode=Pin.OUT)
+            spk_pin.on()
+        except Exception as e:
+            error(f"Failed to enable speaker: {e}")
+            return
 
-    debug(f"{pincmd} set {__device__.spk_en} op dh")
-    run_command(f"{pincmd} set {__device__.spk_en} op dh")
     # play a short sound to fill data and avoid the speaker overheating
     run_command(f"play -n trim 0.0 0.5 2>/dev/null")
 
@@ -201,13 +209,16 @@ def disable_speaker():
     pincmd = ''
     if command_exists("pinctrl"):
         pincmd = 'pinctrl'
+        debug(f"{pincmd} set {__device__.spk_en} op dl")
+        run_command(f"{pincmd} set {__device__.spk_en} op dl")
     elif command_exists("raspi-gpio"):
         pincmd = 'raspi-gpio'
+        debug(f"{pincmd} set {__device__.spk_en} op dl")
+        run_command(f"{pincmd} set {__device__.spk_en} op dl")
     else:
-        error("Can't find `pinctrl` or `raspi-gpio` to disable speaker")
-        return
-
-    debug(f"{pincmd} set {__device__.spk_en} op dl")
-    run_command(f"{pincmd} set {__device__.spk_en} op dl")
-
-
+        try:
+            spk_pin = Pin(__device__.spk_en, mode=Pin.OUT)
+            spk_pin.off()
+        except Exception as e:
+            error(f"Failed to disable speaker: {e}")
+            return

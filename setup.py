@@ -17,5 +17,10 @@ if 'install' in sys.argv:
 # necessary for pip3 install ./ , 
 # if you need both `setup.py`` and `pyproject.toml`` to exist
 from setuptools import setup
-setup()
+setup(
+    install_requires=[
+        'OPi.GPIO',
+        'smbus2',
+    ]
+)
 
